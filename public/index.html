@@ -61,6 +61,16 @@ input{font:inherit}
 .logo{font-family:var(--f-display);font-size:clamp(64px,20vw,92px);line-height:.9;color:var(--brass-hi);text-shadow:0 2px 0 var(--brass-deep),0 6px 18px rgba(0,0,0,.6)}
 .claim{margin:6px 0 0;font-size:17px;font-style:italic;color:#e8d6b4}
 .crit-note{margin:4px 0 0;font-size:14px;color:#d8c4a2}
+.ladder{list-style:none;margin:0;padding:0;display:flex;flex-direction:column-reverse;gap:6px;position:relative;z-index:1}
+.ladder li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:5px;background:#fffaf0;border:1px solid #e0d2b4;color:var(--ink-soft)}
+.ladder li span{font-size:22px;width:28px;text-align:center}
+.ladder li b{flex:1;color:var(--ink)}
+.ladder li small{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.ladder li.done{opacity:.65}
+.ladder li.cur{background:linear-gradient(180deg,var(--brass-hi),var(--brass));border-color:var(--brass-deep);color:var(--ink)}
+.promo{margin:8px 0 12px;padding:10px 12px;border-radius:6px;background:linear-gradient(180deg,#fff4d1,#f6e2a8);border:2px solid var(--brass);color:var(--ink);font-weight:800}
+.promo span{font-size:26px;display:block}
+.swap-hint{margin-top:12px;padding-top:12px;border-top:1px dashed #d5c6a6}
 .hero-cards{display:flex;justify-content:center;margin:20px 0 4px;height:148px}
 .hero-cards .card{--w:82px;margin:0 -12px;transform-origin:50% 130%}
 .hero-cards .card:nth-child(1){transform:rotate(-14deg) translateY(10px)}
@@ -340,6 +350,11 @@ label.f{display:block;font-size:13px;font-weight:800;letter-spacing:.06em;text-t
       <p class="note">Du wirst Gastgeber und schickst den anderen den Tisch-Code oder Link.</p>
     </div>
     <div class="paper">
+      <div class="eyebrow">Gewinne eine Partie, um aufzusteigen</div>
+      <h2>Deine Liga</h2>
+      <ol class="ladder" id="ladder"></ol>
+    </div>
+    <div class="paper">
       <h2>Einem Tisch beitreten</h2>
       <div class="row">
         <input id="code" class="inp code-inp" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" aria-label="Tisch-Code">
@@ -401,6 +416,13 @@ const RANK_NAME = { '7': 'Sieben', '8': 'Acht', '9': 'Neun', '10': 'Zehn', U: 'U
 const RANK_SHORT = { '7': 'Sieben', '8': 'Acht', '9': 'Neun', '10': 'Zehn', U: 'Unter', O: 'Ober', K: 'König', A: 'Ass' };
 const TAG_NAME = { maxi: 'Maxi', belle: 'Belle', spitz: 'Spitz', guter: 'Guter', schlag: 'Schlag', farbe: 'Trumpf' };
 const TEAM = ['Weißwürscht', 'Brezn'];
+const LEAGUES = [
+  { e: '🍺', n: 'Stammtisch-Liga' },
+  { e: '🏡', n: 'Dorfwirt-Liga' },
+  { e: '🌳', n: 'Biergarten-Liga' },
+  { e: '🎡', n: 'Wiesn-Liga' },
+  { e: '👑', n: 'Kini-Liga' },
+];
 const EMOTES = [
   { id: 'servus', e: '🙋', t: 'Servus mitanand!' }, { id: 'prost', e: '🍻', t: 'Prost!' },
   { id: 'oans', e: '🍺', t: 'Oans, zwoa, g’suffa!' }, { id: 'brezn', e: '🥨', t: 'Brezn her!' },
@@ -412,6 +434,7 @@ const EMOTES = [
   { id: 'jessas', e: '😱', t: 'Jessas Maria!' }, { id: 'pferd', e: '🐴', t: 'Mi tritt a Pferd!' },
   { id: 'mei', e: '😅', t: 'Mei o mei …' }, { id: 'schmarrn', e: '🥞', t: 'So a Schmarrn!' },
   { id: 'gehweida', e: '⏳', t: 'Geh weida, schlof ned ei!' }, { id: 'pfiat', e: '👋', t: 'Pfiat di!' },
+  { id: 'saupreiss', e: '🐷', t: 'Saupreiß!' },
 ];
 const EMO = Object.fromEntries(EMOTES.map((x) => [x.id, x]));
 
@@ -423,6 +446,12 @@ const team = (s) => s % 2;
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 let ws = null, S = null, wantSend = null, retry = 0;
+const myLeague = () => { const l = parseInt(LS.get('w_league') || '0', 10); return l >= 0 && l < LEAGUES.length ? l : 0; };
+const leagueTag = (l) => (l == null ? '' : LEAGUES[l]?.e || '');
+function renderLadder() {
+  const cur = myLeague();
+  $('ladder').innerHTML = LEAGUES.map((L, i) => `<li class="${i === cur ? 'cur' : i < cur ? 'done' : ''}"><span>${L.e}</span><b>${L.n}</b><small>${i === cur ? 'Du bist hier' : i < cur ? 'geschafft' : 'Liga ' + (i + 1)}</small></li>`).join('');
+}
 
 /* ---------- Verbindung ---------- */
 function connect() {
@@ -431,13 +460,14 @@ function connect() {
     retry = 0; $('conn').hidden = true;
     if (wantSend) { const m = wantSend; wantSend = null; return send(m); }
     const room = SS.get('w_room'), token = SS.get('w_token');
-    if (room && token) send({ t: 'join', room, token, rejoinOnly: true });
+    if (room && token) send({ t: 'join', room, token, rejoinOnly: true, league: myLeague() });
   };
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
     if (m.t === 'joined') { SS.set('w_room', m.room); SS.set('w_token', m.token); history.replaceState(null, '', '?tisch=' + m.room); }
     else if (m.t === 'state') { S = m; render(); }
     else if (m.t === 'emote') showEmote(m.seat, m.id);
+    else if (m.t === 'league') { LS.set('w_league', String(m.league)); renderLadder(); }
     else if (m.t === 'error') onError(m.msg);
   };
   ws.onclose = () => { if (S) $('conn').hidden = false; setTimeout(connect, Math.min(5000, 500 * 2 ** retry++)); };
@@ -455,14 +485,15 @@ function myName() {
   LS.set('w_name', n); return n;
 }
 $('name').value = LS.get('w_name') || '';
+renderLadder();
 const qp = new URLSearchParams(location.search).get('tisch');
 if (qp) $('code').value = qp.toUpperCase();
-$('btnCreate').onclick = () => { const n = myName(); if (n) send({ t: 'create', name: n }); };
+$('btnCreate').onclick = () => { const n = myName(); if (n) send({ t: 'create', name: n, league: myLeague() }); };
 $('btnJoin').onclick = () => {
   const n = myName(); if (!n) return;
   const c = $('code').value.trim().toUpperCase();
   if (c.length !== 4) { $('code').focus(); return toast('Der Tisch-Code hat vier Buchstaben.'); }
-  send({ t: 'join', room: c, name: n });
+  send({ t: 'join', room: c, name: n, league: myLeague() });
 };
 $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnJoin').click(); });
 $('rulesLink').onclick = showRules;
@@ -516,7 +547,7 @@ function renderLobby() {
   for (let i = 0; i < 4; i++) {
     const s = S.seats[i], p = rel(i);
     if (s) {
-      const sub = i === S.host ? 'Gastgeber' : s.bot ? 'Computer' : s.connected ? 'Team ' + TEAM[team(i)] : 'nicht verbunden';
+      const sub = s.bot ? 'Computer' : !s.connected ? 'nicht verbunden' : (i === S.host ? 'Gastgeber · ' : '') + LEAGUES[s.league || 0].e + ' ' + LEAGUES[s.league || 0].n;
       h += `<div class="lseat p${p}"><div class="lcard t${team(i)}"><div class="nm">${s.bot ? '🤖 ' : ''}${esc(s.name)}${i === S.me ? ' (du)' : ''}</div>
         <div class="sub">${sub}</div>${s.bot && isHost ? `<button class="mini" data-rm="${i}">Entfernen</button>` : ''}</div></div>`;
     } else {
@@ -572,7 +603,7 @@ function renderTable() {
     else if (s && !s.connected) badges.push('<span class="bdg warn">offline</span>');
     h += `<div class="seat pos${p} ${active ? 'turn' : ''} ${team(S.me) === 1 ? 't1team' : ''}">
       <div class="medal t${team(i)}">${s?.bot ? '🤖' : initial(s?.name)}</div>
-      <div class="seat-info"><div class="plate">${esc(s?.name)}</div>
+      <div class="seat-info"><div class="plate" title="${s && !s.bot ? LEAGUES[s.league || 0].n : ''}">${leagueTag(s?.league)} ${esc(s?.name)}</div>
       <div class="role ${partner ? 'partner' : 'gegner'}">${partner ? 'Partner' : 'Gegner'}</div>
       <div class="st-count ${st ? 'has' : ''}">${plural(st, 'Stich', 'Stiche')}</div>
       <div class="badges">${badges.join('')}</div></div>
@@ -594,8 +625,10 @@ function renderTable() {
 function statusInfo() {
   const n = (i) => esc(nameOf(i)), me = S.me;
   switch (S.phase) {
-    case 'schlag': return S.vorhand === me ? ['Du sagst den Schlag an.', 'mine'] : [`${n(S.vorhand)} sagt den Schlag an …`];
-    case 'farbe': return S.farbWaehler === me ? ['Du bestimmst die Trumpffarbe.', 'mine'] : [`${n(S.farbWaehler)} bestimmt die Trumpffarbe …`];
+    case 'schlag':
+      if (S.swapAsk) return S.farbBy === me ? [`${n(S.schlagBy)} möchte tauschen – nimmst du an?`, 'mine'] : [`${n(S.schlagBy)} fragt ${n(S.farbBy)} nach einem Tausch …`];
+      return S.schlagBy === me ? ['Du sagst den Schlag an.', 'mine'] : [`${n(S.schlagBy)} sagt den Schlag an …`];
+    case 'farbe': return S.farbBy === me ? ['Du bestimmst die Trumpffarbe.', 'mine'] : [`${n(S.farbBy)} bestimmt die Trumpffarbe …`];
     case 'play': {
       if (S.pending) return team(me) === S.pending.team ? ['Warte auf die Antwort der Gegner …'] : [`${n(S.pending.seat)} will auf ${S.pending.to} Punkte erhöhen.`, 'mine'];
       if (S.turn !== me) return [`${n(S.turn)} ist am Zug.`];
@@ -636,7 +669,7 @@ function renderHand() {
 function renderActions() {
   const me = S.me, s = S.seats[me];
   $('meBox').innerHTML = `<div class="medal t${team(me)}">${initial(s?.name)}</div>
-    <div class="txt"><b>${esc(s?.name)} (du)${me === S.dealer ? ' · Geber' : ''}</b><span>Team ${TEAM[team(me)]} · ${plural(S.tricksBySeat[me], 'Stich', 'Stiche')}</span></div>`;
+    <div class="txt"><b>${esc(s?.name)} (du)${me === S.dealer ? ' · Geber' : ''}</b><span>${LEAGUES[s?.league || 0].e} ${LEAGUES[s?.league || 0].n} · ${plural(S.tricksBySeat[me], 'Stich', 'Stiche')}</span></div>`;
   $('meBox').parentElement.classList.toggle('turn', S.turn === me);
   const w = $('btnWatt'); w.hidden = !S.canRaise;
   w.innerHTML = `Watten!<small>Einsatz auf ${S.stake + 1}</small>`;
@@ -663,11 +696,16 @@ function openOverlay(kind, html, mode = '', closable = false) {
 function closeOverlay(kind) { if (kind === 'all' || overlayKind === kind) { overlayKind = null; $('overlay').innerHTML = ''; } }
 function renderOverlays() {
   const me = S.me, keep = overlayKind === 'emote' || overlayKind === 'rules';
-  if (S.phase === 'schlag' && S.vorhand === me) {
+  if (S.phase === 'schlag' && S.swapAsk && S.farbBy === me) {
+    openOverlay('swapq' + S.round, `<div class="center-t"><h3>Tausch?</h3>
+      <p style="color:var(--ink)"><b>${esc(nameOf(S.schlagBy))}</b> möchte lieber die Trumpffarbe bestimmen.<br>Nimmst du an, sagst <b>du</b> den Schlag an und ${esc(nameOf(S.schlagBy))} die Farbe.</p>
+      <div class="row"><button class="btn blue" data-swapans="yes">Annehmen</button><button class="btn orange" data-swapans="no">Ablehnen</button></div></div>`, 'mid');
+  } else if (S.phase === 'schlag' && !S.swapAsk && S.schlagBy === me) {
     const cnt = {}; S.hand.forEach((c) => { cnt[c.r] = (cnt[c.r] || 0) + 1; });
-    openOverlay('schlag', `<h3>Schlag ansagen</h3><p>Welcher Rang soll stechen? Blau = hast du auf der Hand.</p>
-      <div class="grid4">${RANKS.map((r) => `<button class="pick-b ${cnt[r] ? 'has' : ''}" data-rank="${r}"><span class="big">${r}</span><small>${RANK_SHORT[r]}${cnt[r] ? ' ×' + cnt[r] : ''}</small></button>`).join('')}</div>`, 'pick');
-  } else if (S.phase === 'farbe' && S.farbWaehler === me) {
+    openOverlay('schlag' + S.round + (S.swapUsed ? 'u' : ''), `<h3>Schlag ansagen</h3><p>Welcher Rang soll stechen? Blau = hast du auf der Hand.</p>
+      <div class="grid4">${RANKS.map((r) => `<button class="pick-b ${cnt[r] ? 'has' : ''}" data-rank="${r}"><span class="big">${r}</span><small>${RANK_SHORT[r]}${cnt[r] ? ' ×' + cnt[r] : ''}</small></button>`).join('')}</div>
+      ${S.swapUsed ? '' : `<div class="swap-hint"><button class="btn plain" data-swap="1">Tausch anbieten: ${esc(nameOf(S.farbBy))} sagt den Schlag an, du die Farbe</button></div>`}`, 'pick');
+  } else if (S.phase === 'farbe' && S.farbBy === me) {
     const cnt = {}; S.hand.forEach((c) => { cnt[c.s] = (cnt[c.s] || 0) + 1; });
     openOverlay('farbe', `<h3>Trumpffarbe bestimmen</h3><p>Schlag ist <b>${RANK_SHORT[S.schlag]}</b>. Welche Farbe soll Trumpf sein?</p>
       <div class="grid4">${SUITS.map((s) => `<button class="pick-b ${cnt[s] ? 'has' : ''}" data-suit="${s}">${suitSvg(s)}<small>${SUIT_NAME[s]}${cnt[s] ? ' ×' + cnt[s] : ''}</small></button>`).join('')}</div>`, 'pick');
@@ -683,11 +721,14 @@ function renderOverlays() {
       <div class="eyebrow">${over ? 'Partie beendet' : 'Runde ' + S.round}</div>
       <div class="res-big">${over ? (mine ? 'Gewonnen!' : 'Verloren') : (mine ? 'Runde gewonnen' : 'Runde verloren')}</div>
       <p>${mine ? 'Ihr bekommt' : 'Die Gegner bekommen'} ${plural(r.points, 'Punkt', 'Punkte')}. ${why}</p>
+      ${over && S.promo && S.promo.length ? `<div class="promo">${S.promo.map((x) => `<span>${LEAGUES[x.to].e}</span>${x.seat === S.me ? 'Du ' + (x.from === x.to ? 'bleibst Meister der ' : 'steigst auf in die ') : esc(nameOf(x.seat)) + (x.from === x.to ? ' bleibt Meister der ' : ' steigt auf in die ')}${LEAGUES[x.to].n}!`).join('<br>')}</div>` : ''}
       <div class="res-score"><div><span>Wir</span><b>${S.score[team(me)]}</b></div><div><span>Gegner</span><b>${S.score[1 - team(me)]}</b></div></div>
       ${over ? (isHost ? '<div class="stack"><button class="btn brass" data-act="again">Neue Partie</button><button class="btn plain" data-act="lobby">Zurück zum Tisch</button></div>'
         : '<p class="note">Der Gastgeber entscheidet, ob es eine neue Partie gibt.</p>') : '<p class="note">Gleich wird neu ausgeteilt …</p>'}</div>`, 'mid');
   } else if (!keep) closeOverlay(overlayKind);
-  if (!['schlag', 'farbe'].includes(S.phase) && (overlayKind === 'schlag' || overlayKind === 'farbe')) closeOverlay('all');
+  if (!['schlag', 'farbe'].includes(S.phase) && (overlayKind?.startsWith('schlag') || overlayKind === 'farbe')) closeOverlay('all');
+  if (overlayKind?.startsWith('swapq') && !(S.swapAsk && S.farbBy === me)) closeOverlay(overlayKind);
+  if (overlayKind?.startsWith('schlag') && (S.swapAsk || S.schlagBy !== me)) closeOverlay(overlayKind);
   if (!S.pending && overlayKind?.startsWith('answer')) closeOverlay(overlayKind);
 }
 function showEmotePicker() {
@@ -708,6 +749,10 @@ function showRules() {
     <ol><li><b>Maxi</b> – Herz-König</li><li><b>Belle</b> – Schellen-Sieben</li><li><b>Spitz</b> – Eichel-Sieben</li>
     <li><b>Guter</b> – der Schlag in der Trumpffarbe</li><li>die übrigen <b>Schläge</b> – gleich stark, der zuerst gelegte gewinnt</li>
     <li><b>Trumpf</b>: Ass, König, Ober, Unter, 10 … 7</li><li>die <b>ausgespielte Farbe</b>; alle anderen Karten stechen nie</li></ol>
+    <h4>Tausch beim Ansagen</h4>
+    <p>Wer den Schlag ansagen soll, darf einmal pro Runde einen Tausch anbieten: Nimmt der andere an, sagt er den Schlag an und du die Trumpffarbe. Lehnt er ab, bleibt alles wie es ist.</p>
+    <h4>Ligen</h4>
+    <p>Gewinnt dein Team eine Partie (18 Punkte), steigt ihr eine Liga auf: ${LEAGUES.map((L) => L.e + ' ' + L.n).join(' → ')}. Deine Liga wird auf diesem Gerät gespeichert.</p>
     <h4>Watten (Erhöhen)</h4>
     <p>Wer am Zug ist, kann mit „Watten!“ den Einsatz um 1 erhöhen (bis 5). Die Gegner gehen mit oder geben auf – dann bekommt das erhöhende Team sofort den bisherigen Einsatz. Danach darf nur das andere Team wieder erhöhen.</p>
     <h4>Hilfen im Spiel</h4>
@@ -720,7 +765,9 @@ $('overlay').addEventListener('click', (e) => {
   if (bg && e.target === bg && bg.dataset.closable === 'true') return closeOverlay('all');
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
-  if (d.rank) { send({ t: 'schlag', rank: d.rank }); closeOverlay('schlag'); }
+  if (d.rank) { send({ t: 'schlag', rank: d.rank }); closeOverlay(overlayKind); }
+  else if (d.swap) { send({ t: 'swap' }); closeOverlay(overlayKind); }
+  else if (d.swapans) { send({ t: 'swapAnswer', accept: d.swapans === 'yes' }); closeOverlay(overlayKind); }
   else if (d.suit) { send({ t: 'farbe', suit: d.suit }); closeOverlay('farbe'); }
   else if (d.answer) { send({ t: 'answer', accept: d.answer === 'yes' }); closeOverlay(overlayKind); }
   else if (d.emo) { send({ t: 'emote', id: d.emo }); closeOverlay('emote'); }
@@ -737,6 +784,9 @@ function handleEvents() {
   if (e.type === 'raise') bubble(e.seat, '✋', `Watten! Auf ${e.to}!`);
   if (e.type === 'accept') bubble(e.seat, '💪', 'Ich geh mit!');
   if (e.type === 'fold') bubble(e.seat, '🏳️', 'Ich gebe auf.');
+  if (e.type === 'swapAsk') bubble(e.seat, '🔄', 'Tauschen wir?');
+  if (e.type === 'swapYes') bubble(e.seat, '🤝', 'Passt, wir tauschen!');
+  if (e.type === 'swapNo') bubble(e.seat, '🙅', 'Na, bleibt so.');
 }
 // Sprechblasen hängen an der Medaille des Spielers, nicht in der Tischmitte
 function bubblePos(seat) {

@@ -9,7 +9,7 @@ const CRIT = {
   S7: { tag: 'belle', p: 990 },  // Belle: Schellen-Sieben
   E7: { tag: 'spitz', p: 980 },  // Spitz: Eichel-Sieben
 };
-const TARGET = 18;
+const TARGET = Number(process.env.WATTEN_TARGET) || 18; // nur zum Testen änderbar
 const BASE_STAKE = 2;
 const MAX_STAKE = 5;
 
@@ -69,6 +69,10 @@ class Game {
     this.trickWinner = null;
     this.tricksWon = [0, 0];
     this.tricksBySeat = [0, 0, 0, 0];
+    this.schlagBy = null;   // wer den Schlag ansagt
+    this.farbBy = null;     // wer die Trumpffarbe ansagt
+    this.swapAsk = false;   // Tausch-Anfrage offen?
+    this.swapUsed = false;  // Tausch pro Runde nur einmal fragen
     this.stake = BASE_STAKE;
     this.lastRaiser = null;
     this.pending = null;
@@ -102,20 +106,42 @@ class Game {
     const deck = shuffle(SUITS.flatMap((s) => RANKS.map((r) => card(s + r))));
     this.hands = [0, 1, 2, 3].map((i) => deck.slice(i * 5, i * 5 + 5));
     this.phase = 'schlag';
-    this.turn = this.vorhand;
+    this.schlagBy = this.vorhand;
+    this.farbBy = this.farbWaehler;
+    this.turn = this.schlagBy;
+  }
+
+  // Schlag-Ansager fragt den Farb-Ansager, ob sie die Rollen tauschen
+  requestSwap(seat) {
+    if (this.phase !== 'schlag' || seat !== this.schlagBy || this.swapAsk) return 'Tauschen ist gerade nicht möglich.';
+    if (this.swapUsed) return 'Pro Runde kann nur einmal gefragt werden.';
+    this.swapAsk = true;
+    this.turn = this.farbBy;
+    this.lastEvent = { type: 'swapAsk', seat };
+    return null;
+  }
+
+  answerSwap(seat, accept) {
+    if (this.phase !== 'schlag' || !this.swapAsk || seat !== this.farbBy) return 'Keine Tausch-Anfrage an dich.';
+    this.swapAsk = false;
+    this.swapUsed = true;
+    if (accept) [this.schlagBy, this.farbBy] = [this.farbBy, this.schlagBy];
+    this.turn = this.schlagBy;
+    this.lastEvent = { type: accept ? 'swapYes' : 'swapNo', seat };
+    return null;
   }
 
   chooseSchlag(seat, rank) {
-    if (this.phase !== 'schlag' || seat !== this.vorhand) return 'Du bist nicht dran.';
+    if (this.phase !== 'schlag' || seat !== this.schlagBy || this.swapAsk) return 'Du bist nicht dran.';
     if (!RANKS.includes(rank)) return 'Ungültiger Schlag.';
     this.schlag = rank;
     this.phase = 'farbe';
-    this.turn = this.farbWaehler;
+    this.turn = this.farbBy;
     return null;
   }
 
   chooseFarbe(seat, suit) {
-    if (this.phase !== 'farbe' || seat !== this.farbWaehler) return 'Du bist nicht dran.';
+    if (this.phase !== 'farbe' || seat !== this.farbBy) return 'Du bist nicht dran.';
     if (!SUITS.includes(suit)) return 'Ungültige Farbe.';
     this.farbe = suit;
     this.phase = 'play';
@@ -203,8 +229,8 @@ class Game {
   // Wer muss gerade handeln?
   whoActs() {
     switch (this.phase) {
-      case 'schlag': return [this.vorhand];
-      case 'farbe': return [this.farbWaehler];
+      case 'schlag': return [this.swapAsk ? this.farbBy : this.schlagBy];
+      case 'farbe': return [this.farbBy];
       case 'play':
         if (this.pending) return [0, 1, 2, 3].filter((s) => team(s) !== this.pending.team);
         return [this.turn];
@@ -224,6 +250,10 @@ class Game {
       dealer: this.dealer,
       vorhand: this.vorhand,
       farbWaehler: this.farbWaehler,
+      schlagBy: this.schlagBy,
+      farbBy: this.farbBy,
+      swapAsk: this.swapAsk,
+      swapUsed: this.swapUsed,
       turn: this.turn,
       schlag: this.schlag,
       farbe: this.farbe,
@@ -274,6 +304,9 @@ class Game {
       const cnt = {};
       for (const c of hand) if (!CRIT[c.id]) cnt[c.r] = (cnt[c.r] || 0) + 1;
       const best = Object.entries(cnt).sort((a, b) => b[1] - a[1] || RANKS.indexOf(b[0]) - RANKS.indexOf(a[0]))[0];
+      const pair = best && best[1] >= 2;
+      if (this.swapAsk) return this.answerSwap(seat, pair || Math.random() < 0.35);
+      if (!this.swapUsed && !pair && Math.random() < 0.4) return this.requestSwap(seat);
       return this.chooseSchlag(seat, best ? best[0] : RANKS[Math.floor(Math.random() * 8)]);
     }
     if (this.phase === 'farbe') {

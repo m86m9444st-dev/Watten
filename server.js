@@ -18,6 +18,8 @@ const FILES = {
 };
 const BOT_NAMES = ['Sepp', 'Resi', 'Hias', 'Vroni', 'Xaver', 'Zenzi', 'Wastl', 'Burgl', 'Ferdl', 'Gretl'];
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const MAX_LEAGUE = 4; // 5 Ligen: 0 … 4
+const cleanLeague = (l) => (Number.isInteger(l) && l >= 0 && l <= MAX_LEAGUE ? l : 0);
 
 const rooms = new Map();
 
@@ -63,15 +65,30 @@ function view(room, me) {
     me,
     host: room.host,
     seats: room.seats.map((s) => s && {
-      name: s.name, bot: s.bot, auto: s.auto, connected: s.bot || s.connected,
+      name: s.name, bot: s.bot, auto: s.auto, connected: s.bot || s.connected, league: s.bot ? null : (s.league || 0),
     }),
+    promo: room.promo || null,
     ...g.publicState(),
     hand: g.handView(me),
     canRaise: g.canRaise(me),
   };
 }
 
+// Gewinner-Team steigt eine Liga auf (Bots haben keine Liga)
+function promote(room) {
+  const g = room.game;
+  room.promo = [];
+  room.seats.forEach((s, i) => {
+    if (!s || s.bot || i % 2 !== g.winner) return;
+    const from = s.league || 0, to = Math.min(MAX_LEAGUE, from + 1);
+    s.league = to;
+    room.promo.push({ seat: i, from, to });
+    if (s.ws) send(s.ws, { t: 'league', league: to });
+  });
+}
+
 function update(room) {
+  if (room.game.phase === 'gameEnd' && !room.promoted) { room.promoted = true; promote(room); }
   room.seats.forEach((s, i) => { if (s && s.ws) send(s.ws, view(room, i)); });
   scheduleBots(room);
 }
@@ -151,7 +168,7 @@ function handle(ws, m) {
 
   if (m.t === 'create') {
     const room = createRoom();
-    room.seats[0] = { name: cleanName(m.name), token: crypto.randomUUID(), bot: false, auto: false, connected: true };
+    room.seats[0] = { name: cleanName(m.name), league: cleanLeague(m.league), token: crypto.randomUUID(), bot: false, auto: false, connected: true };
     room.host = 0;
     return attach(ws, room, 0);
   }
@@ -169,7 +186,7 @@ function handle(ws, m) {
     if (room.game.phase !== 'lobby') return err('An diesem Tisch wird schon gespielt.');
     const free = room.seats.findIndex((s) => !s);
     if (free < 0) return err('Der Tisch ist voll.');
-    room.seats[free] = { name: cleanName(m.name), token: crypto.randomUUID(), bot: false, auto: false, connected: true };
+    room.seats[free] = { name: cleanName(m.name), league: cleanLeague(m.league), token: crypto.randomUUID(), bot: false, auto: false, connected: true };
     return attach(ws, room, free);
   }
 
@@ -207,11 +224,13 @@ function handle(ws, m) {
       if (!isHost) return err('Nur der Gastgeber kann das Spiel starten.');
       if (g.phase !== 'lobby' && g.phase !== 'gameEnd') return;
       if (room.seats.some((s) => !s)) return err('Es braucht vier Spieler.');
+      room.promoted = false; room.promo = null;
       g.startGame();
       break;
     case 'lobby':
       if (!isHost || g.phase !== 'gameEnd') return;
       g.clearTimers(); g.phase = 'lobby'; g.resetRoundState(); g.score = [0, 0]; g.hands = [[], [], [], []];
+      room.promoted = false; room.promo = null;
       room.seats.forEach((s, i) => { if (s && s.auto) room.seats[i] = null; });
       break;
     case 'leave': {
@@ -222,6 +241,8 @@ function handle(ws, m) {
       reassignHost(room);
       break;
     }
+    case 'swap': e = g.requestSwap(me); break;
+    case 'swapAnswer': e = g.answerSwap(me, !!m.accept); break;
     case 'schlag': e = g.chooseSchlag(me, m.rank); break;
     case 'farbe': e = g.chooseFarbe(me, m.suit); break;
     case 'play': e = g.playCard(me, m.card); break;

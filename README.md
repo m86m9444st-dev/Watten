@@ -31,6 +31,12 @@ Im selben WLAN erreichen die anderen das Spiel unter `http://<IP-deines-Rechners
 2. Die anderen treten bei. Partner sitzen sich gegenüber. Freie Plätze kann der Gastgeber mit Bots füllen.
 3. Über „Sprüche“ schickt jeder bayerische Sprüche an den Tisch.
 
+Wer den Schlag ansagen soll, kann einmal pro Runde einen Tausch anbieten: Nimmt der andere an, sagt er den Schlag an und der Fragende die Trumpffarbe.
+
+Gewinnt ein Team eine Partie, steigen beide Spieler eine Liga auf:
+Stammtisch-Liga → Dorfwirt-Liga → Biergarten-Liga → Wiesn-Liga → Kini-Liga.
+Die Liga wird im Browser des jeweiligen Geräts gespeichert.
+
 Im Spiel zeigt die Tafel oben Punkte und Stiche beider Teams, jeder Spieler hat seine Stiche unter dem Namen.
 Die gerade höchste Karte im Stich leuchtet golden; wenn du dran bist, sind deine stechenden Karten grün markiert.
 

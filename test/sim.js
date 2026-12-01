@@ -33,4 +33,16 @@ for (let n = 0; n < 300; n++) {
   if (Math.max(...g.score) < 18) throw new Error('bad score');
   const total = g.hands.flat().length;
 }
+// Tausch beim Ansagen
+{
+  const g = new Game(null); g.startGame();
+  const a = g.schlagBy, b = g.farbBy;
+  eq(g.requestSwap(b), 'Tauschen ist gerade nicht möglich.', 'nur Schlag-Ansager fragt');
+  eq(g.requestSwap(a), null, 'Anfrage'); eq(g.whoActs()[0], b, 'Farb-Ansager antwortet');
+  eq(g.chooseSchlag(a, 'O'), 'Du bist nicht dran.', 'kein Schlag während Anfrage');
+  eq(g.answerSwap(b, true), null, 'annehmen'); eq(g.schlagBy, b, 'getauscht'); eq(g.farbBy, a, 'getauscht 2');
+  eq(g.requestSwap(b), 'Pro Runde kann nur einmal gefragt werden.', 'nur einmal');
+  eq(g.chooseSchlag(b, 'O'), null, 'neuer Schlag-Ansager'); eq(g.chooseFarbe(a, 'H'), null, 'neuer Farb-Ansager');
+  eq(g.turn, g.vorhand, 'Vorhand spielt aus');
+}
 console.log('OK – 300 Partien, max Runden/Partie', rounds, 'Wattn-Ansagen', raises);
